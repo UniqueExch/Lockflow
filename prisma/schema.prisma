@@ -1,0 +1,463 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  BUSINESS
+  ADMIN
+  COURIER
+  HOST
+}
+
+enum LockerStatus {
+  ONLINE
+  WARNING
+  OFFLINE
+  MAINTENANCE
+}
+
+enum LockerPlacement {
+  INDOOR
+  OUTDOOR
+}
+
+enum LockerType {
+  STANDARD
+  REFRIGERATED
+  MIXED
+  CAMPUS
+  HOSPITAL
+}
+
+enum CompartmentSize {
+  XS
+  S
+  M
+  L
+  XL
+}
+
+enum CompartmentStatus {
+  AVAILABLE
+  RESERVED
+  OCCUPIED
+  OPEN
+  FAULT
+  MAINTENANCE
+}
+
+enum DestinationType {
+  LOCKER
+  HOME
+  BUSINESS
+}
+
+enum DeliverySpeed {
+  STANDARD
+  EXPRESS
+  SAME_DAY
+}
+
+enum ParcelStatus {
+  BOOKED
+  LOCKER_RESERVED
+  DROPPED_OFF
+  IN_TRANSIT
+  ARRIVED
+  READY_FOR_COLLECTION
+  COLLECTED
+  FAILED
+  RETURN_RECEIVED
+  RETURN_IN_TRANSIT
+  RETURN_DELIVERED
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CARD
+  INVOICE
+  WALLET
+}
+
+enum AccessCodeType {
+  DROP_OFF
+  COLLECTION
+  RETURN
+  LOCKER_AUTH
+  COURIER
+}
+
+enum QrPurpose {
+  DROP_OFF
+  COLLECTION
+  RETURN
+  LOCKER_AUTH
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  PUSH
+}
+
+enum NotificationEvent {
+  BOOKING_CONFIRMED
+  PARCEL_DROPPED_OFF
+  PARCEL_DISPATCHED
+  PARCEL_ARRIVED
+  PARCEL_READY
+  COLLECTION_REMINDER
+  LOCKER_EXPIRY
+  PARCEL_COLLECTED
+  DELIVERY_FAILED
+  LOCKER_MAINTENANCE
+}
+
+enum MaintenanceSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum MaintenanceStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum LockerEventType {
+  HEARTBEAT
+  DOOR_OPENED
+  DOOR_CLOSED
+  COMMAND_SENT
+  COMMAND_ACK
+  TAMPER
+  TEMPERATURE
+  NETWORK
+  SCAN
+  DIAGNOSTIC
+}
+
+enum HostStatus {
+  PENDING
+  APPROVED
+  LIVE
+}
+
+enum CourierStatus {
+  AVAILABLE
+  ON_ROUTE
+  OFF_DUTY
+}
+
+enum PowerStatus {
+  MAINS
+  BATTERY
+  UNSTABLE
+}
+
+enum NetworkStatus {
+  CONNECTED
+  DEGRADED
+  DISCONNECTED
+}
+
+enum DoorSensor {
+  CLOSED
+  OPEN
+  UNKNOWN
+}
+
+model User {
+  id           String   @id
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole
+  phone        String
+  company      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  bookings      Booking[]
+  payments      Payment[]
+  notifications Notification[]
+  courier       Courier?
+  auditLogs     AuditLog[]
+}
+
+model Courier {
+  id        String        @id
+  userId    String        @unique
+  user      User          @relation(fields: [userId], references: [id])
+  name      String
+  callSign  String
+  vehicle   String
+  zone      String
+  status    CourierStatus
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model HostLocation {
+  id           String         @id
+  businessName String
+  businessType String
+  address      String
+  postcode     String
+  space        String
+  placement    LockerPlacement
+  hours        String
+  contactName  String
+  contactEmail String
+  contactPhone String
+  status       HostStatus     @default(PENDING)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  lockers      Locker[]
+}
+
+model Locker {
+  id              String         @id
+  slug            String         @unique
+  name            String
+  location        String
+  address         String
+  city            String
+  postcode        String
+  lat             Float
+  lng             Float
+  status          LockerStatus
+  type            LockerType
+  placement       LockerPlacement
+  hours           String
+  accessible      Boolean
+  evCharging      Boolean
+  refrigerated    Boolean
+  firmwareVersion String
+  lastHeartbeat   DateTime
+  lastSync        DateTime
+  temperatureC    Float
+  powerStatus     PowerStatus
+  networkStatus   NetworkStatus
+  connectivity    Int
+  healthScore     Int
+  hostLocationId  String?
+  hostLocation    HostLocation?  @relation(fields: [hostLocationId], references: [id])
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  compartments       Compartment[]
+  originParcels      Parcel[]           @relation("OriginLocker")
+  destinationParcels Parcel[]           @relation("DestinationLocker")
+  events             LockerEvent[]
+  tickets            MaintenanceTicket[]
+}
+
+model Compartment {
+  id            String            @id
+  lockerId      String
+  locker        Locker            @relation(fields: [lockerId], references: [id])
+  label         String
+  size          CompartmentSize
+  status        CompartmentStatus
+  bookingId     String?
+  lastOpenedAt  DateTime?
+  lastClosedAt  DateTime?
+  temperatureC  Float
+  doorSensor    DoorSensor
+  disabled      Boolean           @default(false)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  originParcels      Parcel[] @relation("OriginCompartment")
+  destinationParcels Parcel[] @relation("DestinationCompartment")
+  events             LockerEvent[]
+}
+
+model Booking {
+  id        String   @id
+  reference String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  parcelId  String   @unique
+  parcel    Parcel   @relation(fields: [parcelId], references: [id])
+  paymentId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Parcel {
+  id                       String          @id
+  trackingNumber           String          @unique
+  bookingId                String
+  senderId                 String
+  recipientName            String
+  recipientEmail           String
+  recipientPhone           String
+  originLockerId           String
+  originLocker             Locker          @relation("OriginLocker", fields: [originLockerId], references: [id])
+  destinationType          DestinationType
+  destinationLockerId      String?
+  destinationLocker        Locker?         @relation("DestinationLocker", fields: [destinationLockerId], references: [id])
+  destinationAddress       String?
+  size                     CompartmentSize
+  speed                    DeliverySpeed
+  status                   ParcelStatus
+  originCompartmentId      String?
+  originCompartment        Compartment?    @relation("OriginCompartment", fields: [originCompartmentId], references: [id])
+  destinationCompartmentId String?
+  destinationCompartment   Compartment?    @relation("DestinationCompartment", fields: [destinationCompartmentId], references: [id])
+  pricePence               Int
+  estimatedArrival         DateTime
+  collectionDeadline       DateTime?
+  notes                    String?
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+
+  booking        Booking?
+  payment        Payment?
+  trackingEvents TrackingEvent[]
+  accessCodes    AccessCode[]
+  qrCodes        QrCode[]
+  returnOf       Return?         @relation("OriginalParcel")
+  returnRecord   Return?         @relation("ReturnParcel")
+}
+
+model Delivery {
+  id        String   @id
+  parcelId  String
+  courierId String?
+  route     String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Return {
+  id               String       @id
+  originalParcelId String       @unique
+  originalParcel   Parcel       @relation("OriginalParcel", fields: [originalParcelId], references: [id])
+  returnParcelId   String?      @unique
+  returnParcel     Parcel?      @relation("ReturnParcel", fields: [returnParcelId], references: [id])
+  lockerId         String
+  status           ParcelStatus
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+}
+
+model TrackingEvent {
+  id          String       @id
+  parcelId    String
+  parcel      Parcel       @relation(fields: [parcelId], references: [id])
+  status      ParcelStatus
+  title       String
+  description String
+  location    String
+  timestamp   DateTime
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model AccessCode {
+  id        String         @id
+  type      AccessCodeType
+  parcelId  String
+  parcel    Parcel         @relation(fields: [parcelId], references: [id])
+  code      String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+}
+
+model QrCode {
+  id        String    @id
+  purpose   QrPurpose
+  parcelId  String
+  parcel    Parcel    @relation(fields: [parcelId], references: [id])
+  token     String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Payment {
+  id          String        @id
+  userId      String
+  user        User          @relation(fields: [userId], references: [id])
+  parcelId    String        @unique
+  parcel      Parcel        @relation(fields: [parcelId], references: [id])
+  amountPence Int
+  currency    String        @default("GBP")
+  status      PaymentStatus
+  method      PaymentMethod
+  last4       String?
+  providerRef String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model Notification {
+  id        String              @id
+  userId    String
+  user      User                @relation(fields: [userId], references: [id])
+  channel   NotificationChannel
+  event     NotificationEvent
+  title     String
+  body      String
+  read      Boolean             @default(false)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+}
+
+model LockerEvent {
+  id            String          @id
+  lockerId      String
+  locker        Locker          @relation(fields: [lockerId], references: [id])
+  compartmentId String?
+  compartment   Compartment?    @relation(fields: [compartmentId], references: [id])
+  type          LockerEventType
+  message       String
+  payload       Json?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+}
+
+model MaintenanceTicket {
+  id          String              @id
+  lockerId    String
+  locker      Locker              @relation(fields: [lockerId], references: [id])
+  title       String
+  description String
+  severity    MaintenanceSeverity
+  status      MaintenanceStatus
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+}
+
+model AuditLog {
+  id        String   @id
+  actorId   String
+  actor     User     @relation(fields: [actorId], references: [id])
+  action    String
+  entity    String
+  entityId  String
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
